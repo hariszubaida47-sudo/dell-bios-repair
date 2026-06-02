@@ -1,6 +1,7 @@
 """
 DELL BIOS ONBOARD RAM DISABLER v3.0 - PyQt5 GUI
-Complete implementation of disableram.ui design with full functionality
+Complete implementation of updated disableram.ui design with full functionality
+Modified layout with side-by-side hex comparison
 """
 
 import sys
@@ -17,12 +18,12 @@ from PyQt5.QtWidgets import (
     QApplication, QMainWindow, QWidget, QTabWidget, QGroupBox, 
     QCheckBox, QComboBox, QLineEdit, QLabel, QPushButton, QTextEdit,
     QVBoxLayout, QHBoxLayout, QFileDialog, QMessageBox, QProgressBar,
-    QScrollArea
+    QScrollArea, QPlainTextEdit
 )
 from PyQt5.QtCore import Qt, QThread, pyqtSignal
 from PyQt5.QtGui import QFont, QColor, QTextCursor
 
-# ─────────────────────────────────────────────────────────────────────────
+# ──────────────────────────────────────────────────────────────��──────────
 # DELL BIOS MEMORY CONTROLLER ADDRESSES & SETTINGS
 # ─────────────────────────────────────────────────────────────────────────
 
@@ -218,7 +219,7 @@ class BIOSDisableThread(QThread):
                 
                 # Verify
                 new_md5 = hashlib.md5(bios_data).hexdigest()
-                self.progress_signal.emit(f"✓ New MD5: {new_md5}")
+                self.progress_signal.emit(f"�� New MD5: {new_md5}")
                 
                 self.finished_signal.emit(
                     f"✅ DISABLE COMPLETE\n\n"
@@ -236,6 +237,8 @@ class BIOSDisableThread(QThread):
 
 class BIOSCompareThread(QThread):
     progress_signal = pyqtSignal(str)
+    hex_backup_signal = pyqtSignal(str)
+    hex_output_signal = pyqtSignal(str)
     finished_signal = pyqtSignal(str)
     error_signal = pyqtSignal(str)
     
@@ -263,6 +266,13 @@ class BIOSCompareThread(QThread):
                 return
             
             self.progress_signal.emit("🔍 Comparing files byte by byte...")
+            
+            # Generate hex dumps
+            backup_hex = self._generate_hex_dump(backup_data, "BACKUP", 50)
+            output_hex = self._generate_hex_dump(output_data, "MODIFIED", 50)
+            
+            self.hex_backup_signal.emit(backup_hex)
+            self.hex_output_signal.emit(output_hex)
             
             differences = []
             for i in range(0, len(backup_data), 1):
@@ -295,6 +305,20 @@ class BIOSCompareThread(QThread):
         
         except Exception as e:
             self.error_signal.emit(f"❌ Error: {str(e)}")
+    
+    def _generate_hex_dump(self, data, title, lines=50):
+        """Generate hex dump of file"""
+        hex_output = f"\n{'='*60}\n{title} HEX DUMP\n{'='*60}\n"
+        
+        for i in range(0, min(len(data), lines * 16), 16):
+            hex_str = ' '.join(f'{b:02X}' for b in data[i:i+16])
+            ascii_str = ''.join(chr(b) if 32 <= b < 127 else '.' for b in data[i:i+16])
+            hex_output += f"0x{i:08X}  {hex_str:<48}  {ascii_str}\n"
+        
+        if len(data) > lines * 16:
+            hex_output += f"\n... ({len(data) - lines * 16} more bytes)\n"
+        
+        return hex_output
 
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -305,7 +329,7 @@ class DellBIOSDisablerUI(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("🔧 Dell BIOS Onboard RAM Disabler v3.0")
-        self.setGeometry(100, 100, 950, 700)
+        self.setGeometry(100, 100, 1000, 700)
         
         # Style
         self.setStyleSheet(self.get_stylesheet())
@@ -357,13 +381,15 @@ class DellBIOSDisablerUI(QMainWindow):
             subcontrol-position: top left;
             padding: 0 3px;
         }
-        QLineEdit, QTextEdit {
+        QLineEdit, QTextEdit, QPlainTextEdit {
             background-color: #161B22;
             color: #C9D1D9;
             border: 1px solid #30363D;
             border-radius: 4px;
             padding: 5px;
             selection-background-color: #58A6FF;
+            font-family: Courier;
+            font-size: 9pt;
         }
         QPushButton {
             background-color: #238636;
@@ -378,13 +404,6 @@ class DellBIOSDisablerUI(QMainWindow):
         }
         QPushButton:pressed {
             background-color: #1A7F37;
-        }
-        QPushButton#warningButton {
-            background-color: #DA3633;
-            border: 1px solid #F85149;
-        }
-        QPushButton#warningButton:hover {
-            background-color: #F85149;
         }
         QLabel {
             color: #C9D1D9;
@@ -414,9 +433,6 @@ class DellBIOSDisablerUI(QMainWindow):
         }
         QComboBox::drop-down {
             border: none;
-        }
-        QComboBox::down-arrow {
-            image: none;
         }
         QProgressBar {
             border: 1px solid #30363D;
@@ -478,14 +494,14 @@ class DellBIOSDisablerUI(QMainWindow):
         mfg_layout = QHBoxLayout()
         mfg_layout.addWidget(QLabel("Manufacturer:"))
         self.combo_mfg = QComboBox()
-        self.combo_mfg.addItems(["Samsung", "SK Hynix", "Micron", "Nanya"])
+        self.combo_mfg.addItems(["samsung", "skhynix", "micron", "nanya"])
         mfg_layout.addWidget(self.combo_mfg)
         mfg_layout.addStretch()
         group_layout.addLayout(mfg_layout)
         
         # Part number
         part_layout = QHBoxLayout()
-        part_layout.addWidget(QLabel("Part Number:"))
+        part_layout.addWidget(QLabel("Part number"))
         self.line_part_number = QLineEdit()
         self.line_part_number.setPlaceholderText("e.g., K4B1G0846Q, H5CG46AGBD, MT52L256M32D1EN")
         part_layout.addWidget(self.line_part_number)
@@ -494,7 +510,7 @@ class DellBIOSDisablerUI(QMainWindow):
         # Info display
         self.text_ram_info = QTextEdit()
         self.text_ram_info.setReadOnly(True)
-        self.text_ram_info.setMinimumHeight(200)
+        self.text_ram_info.setMinimumHeight(150)
         group_layout.addWidget(self.text_ram_info)
         
         # Lookup button
@@ -508,7 +524,7 @@ class DellBIOSDisablerUI(QMainWindow):
         layout.addWidget(group)
         layout.addStretch()
         
-        self.tab_widget.addTab(tab, "📊 RAM DATA")
+        self.tab_widget.addTab(tab, "RAM DATA")
     
     def lookup_ic_part(self):
         """Lookup IC part number"""
@@ -544,36 +560,34 @@ class DellBIOSDisablerUI(QMainWindow):
 ║  IC CHIP INFORMATION - {part}
 ╚════════════════════════════════════════════════════════════╝
 
-📋 PART NUMBER:
+PART NUMBER:
   Full: {part}
   Prefix: {part[:3] if len(part) >= 3 else 'N/A'}
 
-🏭 MANUFACTURER:
+MANUFACTURER:
   Selected: {mfg}
   Detected: {detected_mfg}
 
-💾 MEMORY TYPE:
+MEMORY TYPE:
   {ddr_type}
 
-📊 ANALYSIS:
-  • Type: {'LPDDR' if part.startswith('K4') or part.startswith('H5') else 'DDR'}
-  • Package: BGA96/BGA152/BGA200
-  • Voltage: Check datasheet for exact voltage
+ANALYSIS:
+  Type: {'LPDDR' if part.startswith(('K4', 'H5')) else 'DDR'}
+  Package: BGA96/BGA152/BGA200
+  Voltage: Check datasheet for exact voltage
 
-⚠️  NEXT STEPS:
+NEXT STEPS:
   1. Verify on actual chip with magnifying glass
   2. Cross-reference with motherboard schematic
   3. Check official datasheet from manufacturer
   4. Identify if this is onboard/soldered RAM
   5. Locate exact position on motherboard
 
-🔗 RESOURCES:
-  • datasheetspdf.com
-  • Samsung datasheet: samsung.com/datasheets
-  • SK Hynix: skhynix.com
-  • Micron: micron.com/datasheets
-
-════════════════════════════════════════════════════════════
+RESOURCES:
+  datasheetspdf.com
+  samsung.com/datasheets
+  skhynix.com
+  micron.com/datasheets
 """
         
         self.text_ram_info.setText(info_text)
@@ -589,7 +603,7 @@ class DellBIOSDisablerUI(QMainWindow):
         
         # File selection
         file_layout = QHBoxLayout()
-        btn_browse = QPushButton("🔍 Browse BIOS File")
+        btn_browse = QPushButton("Browse")
         btn_browse.clicked.connect(self.browse_bios_file)
         file_layout.addWidget(btn_browse)
         self.line_bios_file = QLineEdit()
@@ -600,34 +614,29 @@ class DellBIOSDisablerUI(QMainWindow):
         
         # Scan and buttons
         scan_layout = QHBoxLayout()
-        btn_scan = QPushButton("🔎 Scan File")
+        btn_scan = QPushButton("Scan file")
         btn_scan.clicked.connect(self.scan_bios_file)
-        btn_disable = QPushButton("⚡ Disable RAM")
+        btn_disable = QPushButton("Simpan")
         btn_disable.clicked.connect(self.disable_ram)
-        btn_save = QPushButton("💾 Save")
-        btn_save.clicked.connect(self.save_output)
-        btn_smart = QPushButton("🤖 Smart Disable (AI)")
+        btn_smart = QPushButton("Smart disable")
         btn_smart.clicked.connect(self.smart_disable_ram)
         
         scan_layout.addWidget(btn_scan)
         scan_layout.addWidget(btn_disable)
-        scan_layout.addWidget(btn_save)
         scan_layout.addWidget(btn_smart)
         scan_layout.addStretch()
         layout.addLayout(scan_layout)
         
-        # Progress bar
-        self.progress_bar = QProgressBar()
-        self.progress_bar.setVisible(False)
-        layout.addWidget(self.progress_bar)
-        
         # Hex file output
-        layout.addWidget(QLabel("Hex File Output / Log:"))
-        self.text_hex_output = QTextEdit()
-        self.text_hex_output.setMinimumHeight(250)
+        label_hex = QLabel("Hexa file")
+        layout.addWidget(label_hex)
+        
+        self.text_hex_output = QPlainTextEdit()
+        self.text_hex_output.setMinimumHeight(200)
+        self.text_hex_output.setReadOnly(True)
         layout.addWidget(self.text_hex_output)
         
-        self.tab_widget.addTab(tab, "⚙️ DISABLE RAM")
+        self.tab_widget.addTab(tab, "DISABLE RAM")
     
     def browse_bios_file(self):
         """Browse and select BIOS file"""
@@ -705,21 +714,6 @@ class DellBIOSDisablerUI(QMainWindow):
         self.log_message(error)
         QMessageBox.critical(self, "Disable Error", error)
     
-    def save_output(self):
-        """Save output file"""
-        if not self.current_output_file:
-            QMessageBox.warning(self, "Error", "No output file to save!")
-            return
-        
-        if os.path.exists(self.current_output_file):
-            QMessageBox.information(
-                self,
-                "Save Complete",
-                f"Output file already saved:\n{self.current_output_file}"
-            )
-        else:
-            QMessageBox.warning(self, "Error", "Output file not found!")
-    
     def smart_disable_ram(self):
         """Smart disable using AI-like pattern matching"""
         if not self.current_bios_file:
@@ -757,24 +751,15 @@ class DellBIOSDisablerUI(QMainWindow):
                 self.log_message("Manual BIOS editing may be required")
             else:
                 self.log_message(f"✅ Found {found_count} memory control patterns")
-                
-                # Suggest disable location
-                output_file = self.current_bios_file + "_smart_modified.bin"
-                self.current_output_file = output_file
-                
-                self.log_message(f"\n💡 Recommendation:")
-                self.log_message(f"Use 'Disable RAM' button to process detected patterns")
-                self.log_message(f"Output will be saved to:\n{output_file}")
+                self.log_message(f"\nRecommendation:")
+                self.log_message(f"Use 'Simpan' button to process detected patterns")
         
         except Exception as e:
             self.log_message(f"❌ Error: {str(e)}")
     
     def log_message(self, message):
         """Add message to log"""
-        cursor = self.text_hex_output.textCursor()
-        cursor.movePosition(QTextCursor.End)
-        self.text_hex_output.setTextCursor(cursor)
-        self.text_hex_output.insertPlainText(message + "\n")
+        self.text_hex_output.appendPlainText(message)
     
     # ═══════════════════════════════════════════════════════════════════════
     # TAB 3: COMPARE
@@ -785,41 +770,71 @@ class DellBIOSDisablerUI(QMainWindow):
         tab = QWidget()
         layout = QVBoxLayout(tab)
         
-        # File selection
+        # File selection - top section
+        files_layout = QVBoxLayout()
+        
+        # Backup file
         backup_layout = QHBoxLayout()
-        btn_backup = QPushButton("📁 Backup File")
+        btn_backup = QPushButton("File Bakup")
+        btn_backup.setMaximumWidth(100)
         btn_backup.clicked.connect(self.browse_backup_file)
         backup_layout.addWidget(btn_backup)
         self.line_backup = QLineEdit()
         self.line_backup.setReadOnly(True)
         self.line_backup.setPlaceholderText("Select backup BIOS file...")
         backup_layout.addWidget(self.line_backup)
-        layout.addLayout(backup_layout)
+        files_layout.addLayout(backup_layout)
         
         # Output file
         output_layout = QHBoxLayout()
-        btn_output = QPushButton("📁 Output File")
+        btn_output = QPushButton("File output")
+        btn_output.setMaximumWidth(100)
         btn_output.clicked.connect(self.browse_output_file)
         output_layout.addWidget(btn_output)
         self.line_output = QLineEdit()
         self.line_output.setReadOnly(True)
         self.line_output.setPlaceholderText("Select modified BIOS file...")
         output_layout.addWidget(self.line_output)
-        layout.addLayout(output_layout)
+        files_layout.addLayout(output_layout)
         
         # Compare button
-        btn_compare = QPushButton("🔍 Compare Files")
+        btn_compare = QPushButton("compare")
+        btn_compare.setMaximumWidth(100)
         btn_compare.clicked.connect(self.compare_files)
-        layout.addWidget(btn_compare)
+        files_layout.addWidget(btn_compare)
         
-        # Results
-        layout.addWidget(QLabel("Comparison Results:"))
-        self.text_compare = QTextEdit()
-        self.text_compare.setReadOnly(True)
-        self.text_compare.setMinimumHeight(250)
-        layout.addWidget(self.text_compare)
+        layout.addLayout(files_layout, 1)
         
-        self.tab_widget.addTab(tab, "📊 COMPARE")
+        # Hex comparison - main section
+        hex_layout = QHBoxLayout()
+        
+        # Left side - Backup hex
+        left_layout = QVBoxLayout()
+        left_layout.addWidget(QLabel("Hxd file Backup"))
+        self.text_hex_backup = QPlainTextEdit()
+        self.text_hex_backup.setReadOnly(True)
+        left_layout.addWidget(self.text_hex_backup)
+        hex_layout.addLayout(left_layout)
+        
+        # Right side - Output hex
+        right_layout = QVBoxLayout()
+        right_layout.addWidget(QLabel("Hxd file disableram"))
+        self.text_hex_output_compare = QPlainTextEdit()
+        self.text_hex_output_compare.setReadOnly(True)
+        right_layout.addWidget(self.text_hex_output_compare)
+        hex_layout.addLayout(right_layout)
+        
+        layout.addLayout(hex_layout, 3)
+        
+        # Right side - Log and progress
+        log_layout = QVBoxLayout()
+        log_layout.addWidget(QLabel("Log dan progress"))
+        self.text_compare_log = QPlainTextEdit()
+        self.text_compare_log.setReadOnly(True)
+        log_layout.addWidget(self.text_compare_log)
+        layout.addLayout(log_layout, 2)
+        
+        self.tab_widget.addTab(tab, "COMPARE")
     
     def browse_backup_file(self):
         """Browse backup file"""
@@ -853,26 +868,30 @@ class DellBIOSDisablerUI(QMainWindow):
             QMessageBox.warning(self, "Error", "Select both files first!")
             return
         
-        self.text_compare.clear()
+        self.text_hex_backup.clear()
+        self.text_hex_output_compare.clear()
+        self.text_compare_log.clear()
         
         self.compare_thread = BIOSCompareThread(self.current_backup_file, self.current_output_file)
         self.compare_thread.progress_signal.connect(self.append_compare_log)
+        self.compare_thread.hex_backup_signal.connect(self.text_hex_backup.setPlainText)
+        self.compare_thread.hex_output_signal.connect(self.text_hex_output_compare.setPlainText)
         self.compare_thread.finished_signal.connect(self.on_compare_finished)
         self.compare_thread.error_signal.connect(self.on_compare_error)
         self.compare_thread.start()
     
     def append_compare_log(self, message):
         """Append message to compare log"""
-        self.text_compare.append(message)
+        self.text_compare_log.appendPlainText(message)
     
     def on_compare_finished(self, message):
         """Compare finished"""
-        self.text_compare.append(message)
+        self.text_compare_log.appendPlainText(message)
         QMessageBox.information(self, "Comparison Complete", message)
     
     def on_compare_error(self, error):
         """Compare error"""
-        self.text_compare.append(error)
+        self.text_compare_log.appendPlainText(error)
         QMessageBox.critical(self, "Comparison Error", error)
     
     # ═══════════════════════════════════════════════════════════════════════
@@ -886,7 +905,8 @@ class DellBIOSDisablerUI(QMainWindow):
         
         # Output folder
         folder_layout = QHBoxLayout()
-        btn_folder = QPushButton("📁 Output Folder")
+        btn_folder = QPushButton("Output folder")
+        btn_folder.setMaximumWidth(100)
         btn_folder.clicked.connect(self.browse_output_folder)
         folder_layout.addWidget(btn_folder)
         self.line_output_folder = QLineEdit()
@@ -894,67 +914,9 @@ class DellBIOSDisablerUI(QMainWindow):
         folder_layout.addWidget(self.line_output_folder)
         layout.addLayout(folder_layout)
         
-        # Settings group
-        settings_group = QGroupBox("Application Settings")
-        settings_layout = QVBoxLayout(settings_group)
+        layout.addStretch()
         
-        # Auto backup
-        self.cb_auto_backup = QCheckBox("Auto backup original BIOS")
-        self.cb_auto_backup.setChecked(True)
-        settings_layout.addWidget(self.cb_auto_backup)
-        
-        # Verify hash
-        self.cb_verify_hash = QCheckBox("Verify file hash after modification")
-        self.cb_verify_hash.setChecked(True)
-        settings_layout.addWidget(self.cb_verify_hash)
-        
-        # Show warnings
-        self.cb_show_warnings = QCheckBox("Show detailed warnings")
-        self.cb_show_warnings.setChecked(True)
-        settings_layout.addWidget(self.cb_show_warnings)
-        
-        settings_layout.addStretch()
-        layout.addWidget(settings_group)
-        
-        # About
-        about_group = QGroupBox("About")
-        about_layout = QVBoxLayout(about_group)
-        
-        about_text = QTextEdit()
-        about_text.setReadOnly(True)
-        about_text.setText("""
-DELL BIOS ONBOARD RAM DISABLER v3.0
-
-🔧 Features:
-  • IC chip identification & analysis
-  • BIOS file scanning & analysis
-  • Safe RAM disable with backup
-  • File comparison & verification
-  • Smart pattern matching
-
-⚠️  WARNING:
-  This tool modifies BIOS firmware. Incorrect usage
-  can damage your system beyond repair!
-  
-  Always:
-  ✓ Backup original BIOS before modification
-  ✓ Verify changes with file comparison
-  ✓ Have recovery plan ready
-  ✓ Test in safe environment first
-
-🔗 Resources:
-  • BadCaps BIOS Forum
-  • Dell Support Center
-  • r/Dell Community
-
-📝 Disclaimer:
-  Use at your own risk!
-  Author not responsible for hardware damage.
-        """)
-        about_layout.addWidget(about_text)
-        layout.addWidget(about_group)
-        
-        self.tab_widget.addTab(tab, "⚙️ SETTINGS")
+        self.tab_widget.addTab(tab, "SETTING")
     
     def browse_output_folder(self):
         """Browse output folder"""
